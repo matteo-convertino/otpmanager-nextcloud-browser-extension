@@ -13,13 +13,19 @@ export default class NextcloudLoginFlowService {
         ).then(res => res.data);
     }
 
-    static async poll(pollToken: string, serverUrl: string): Promise<NextcloudCredentialsDto | null> {
-        const response = await nextcloudAxiosClient.post<NextcloudLoginFlowPollResponseDto>(
-            `${serverUrl}/login/v2/poll`,
+    static async poll(pollToken: string, endpoint: string, signal: AbortSignal): Promise<NextcloudCredentialsDto | null> {
+        const request = () => nextcloudAxiosClient.post<NextcloudLoginFlowPollResponseDto>(
+            endpoint,
             {token: pollToken},
+            {signal, validateStatus: status => status === 200 || status === 404},
         );
 
-        if (response.status === 404) return null;
+        let response = await request();
+        while (response.status === 404) {
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            if (signal.aborted) return null;
+            response = await request();
+        }
 
         const pollResponse = nextcloudLoginFlowPollResponseDtoSchema.safeParse(response.data);
 
